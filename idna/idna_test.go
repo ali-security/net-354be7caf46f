@@ -107,6 +107,30 @@ func TestIDNASeparators(t *testing.T) {
 // TODO(nigeltao): test errors, once we've specified when ToASCII and ToUnicode
 // return errors.
 
+func TestToASCIIRejectsLongLabel(t *testing.T) {
+	// A single long label of distinct non-ASCII runes used to make Punycode
+	// encoding quadratic in the label length. It must be rejected instead.
+	long := cjk(4096)
+	for _, tc := range []struct {
+		name    string
+		toASCII func(string) (string, error)
+	}{
+		{"ToASCII", ToASCII},
+		{"Punycode", Punycode.ToASCII},
+		{"Lookup", Lookup.ToASCII},
+		{"Display", Display.ToASCII},
+	} {
+		if _, err := tc.toASCII(long + ".com"); err == nil {
+			t.Errorf("%s(cjk(4096)+\".com\"): got no error, but an error expected", tc.name)
+		}
+	}
+
+	// A label of maxPunycodeLen runes is still converted.
+	if _, err := Lookup.ToASCII(cjk(maxPunycodeLen)); err != nil {
+		t.Errorf("Lookup.ToASCII(cjk(%d)): %v", maxPunycodeLen, err)
+	}
+}
+
 func TestToUnicodeRejectsASCIIPunycodeLabel(t *testing.T) {
 	// UTS #46 revision 33: reject xn-- labels that decode to all-ASCII.
 	_, err := ToUnicode("xn--hello-")

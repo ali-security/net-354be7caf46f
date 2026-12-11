@@ -177,6 +177,12 @@ var punycodeErrorTestCases = [...]string{
 	"decode 9999999999a",  // "9999999999a" overflows the int32 calculation.
 
 	"encode " + strings.Repeat("x", 65536) + "\uff00", // int32 overflow.
+
+	// Labels longer than maxPunycodeLen runes are rejected.
+	"decode " + strings.Repeat("a", 1025) + "-",
+	"decode " + strings.Repeat("a", 1025) + "-a",
+	"encode " + strings.Repeat("a", 1024) + "\uff00",
+	"encode " + strings.Repeat("\uff00", 1025),
 }
 
 func TestPunycodeErrors(t *testing.T) {
@@ -194,5 +200,47 @@ func TestPunycodeErrors(t *testing.T) {
 			}
 			t.Errorf("no error for %s", tc)
 		}
+	}
+}
+
+// cjk returns a string of n distinct CJK ideographs. Each distinct non-ASCII
+// rune costs a full pass over the label in encode, which makes it the worst
+// case for Punycode processing.
+func cjk(n int) string {
+	runes := make([]rune, n)
+	for i := range runes {
+		runes[i] = 0x4e00 + rune(n-1-i)
+	}
+	return string(runes)
+}
+
+func TestPunycodeMaxLen(t *testing.T) {
+	// A label of exactly maxPunycodeLen runes is still processed.
+	s := cjk(maxPunycodeLen)
+	enc, err := encode("", s)
+	if err != nil {
+		t.Fatalf("encode(cjk(%d)): %v", maxPunycodeLen, err)
+	}
+	if got, err := decode(enc); err != nil {
+		t.Errorf("decode(encode(cjk(%d))): %v", maxPunycodeLen, err)
+	} else if got != s {
+		t.Errorf("decode(encode(cjk(%d))): round trip mismatch", maxPunycodeLen)
+	}
+	basic := strings.Repeat("a", maxPunycodeLen)
+	if got, err := decode(basic + "-"); err != nil {
+		t.Errorf("decode(%d basic runes): %v", maxPunycodeLen, err)
+	} else if got != basic {
+		t.Errorf("decode(%d basic runes): got %q, want %q", maxPunycodeLen, got, basic)
+	}
+
+	// One rune more is rejected before any quadratic work is done.
+	if _, err := encode("", cjk(maxPunycodeLen+1)); err == nil {
+		t.Errorf("encode(cjk(%d)): no error", maxPunycodeLen+1)
+	}
+	if _, err := decode(basic + "a-"); err == nil {
+		t.Errorf("decode(%d basic runes): no error", maxPunycodeLen+1)
+	}
+	if _, err := decode(basic + "-a"); err == nil {
+		t.Errorf("decode(%d basic runes + delta): no error", maxPunycodeLen)
 	}
 }
